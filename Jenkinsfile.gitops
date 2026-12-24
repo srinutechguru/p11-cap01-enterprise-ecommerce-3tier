@@ -1,0 +1,87 @@
+pipeline {
+  agent any
+
+  options {
+    buildDiscarder(logRotator(numToKeepStr: '10'))
+    disableConcurrentBuilds()
+    timestamps()
+  }
+
+  tools {
+    nodejs 'nodejs20'
+  }
+
+  environment {
+    DOCKERHUB_USER = 'srinutechguru'
+    FRONTEND_IMG   = "${DOCKERHUB_USER}/cap01-frontend"
+    BACKEND_IMG    = "${DOCKERHUB_USER}/cap01-backend"
+    IMAGE_TAG      = "v1.0.${BUILD_NUMBER}"
+    GIT_REPO       = 'github.com/srinutechguru/p11-cap01-enterprise-ecommerce-3tier.git'
+  }
+
+  stages {
+    stage('1. Checkout') {
+      steps {
+        git branch: 'main', url: "https://${GIT_REPO}"
+      }
+    }
+
+    stage('2. Unit Test & Syntax Check') {
+      steps {
+        dir('app/backend') {
+          sh 'npm ci || npm install'
+          sh 'npm test && node --check server.js'
+        }
+      }
+    }
+
+    stage('3. Build & Trivy Scan Images') {
+      steps {
+        sh "docker build -t ${FRONTEND_IMG}:${IMAGE_TAG} -t ${FRONTEND_IMG}:latest ./app/frontend"
+        sh "docker build -t ${BACKEND_IMG}:${IMAGE_TAG} -t ${BACKEND_IMG}:latest ./app/backend"
+        sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${FRONTEND_IMG}:${IMAGE_TAG}"
+        sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${BACKEND_IMG}:${IMAGE_TAG}"
+      }
+    }
+
+    stage('4. Push to Docker Hub') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+          sh 'echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin'
+          sh "docker push ${FRONTEND_IMG}:${IMAGE_TAG} && docker push ${FRONTEND_IMG}:latest"
+          sh "docker push ${BACKEND_IMG}:${IMAGE_TAG} && docker push ${BACKEND_IMG}:latest"
+        }
+      }
+    }
+
+    stage('5. GitOps: Bump Image Tags in dev Overlay') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'github-creds', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+          sh """
+            git config user.name "SrinuTechGuru CI Bot"
+            git config user.email "srinutechguru@gmail.com"
+            ./scripts/promote.sh dev ${IMAGE_TAG}
+            git add k8s/overlays/dev/kustomization.yaml
+            git commit -m "chore(gitops): bump cap01 dev images to ${IMAGE_TAG} [skip ci]" || echo "No changes to commit."
+            git push "https://\${GH_USER}:\${GH_TOKEN}@${GIT_REPO}" HEAD:main
+          """
+        }
+      }
+    }
+  }
+
+  post {
+    success {
+      withCredentials([string(credentialsId: 'slack-webhook-url', variable: 'SLACK_WEBHOOK')]) {
+        sh """
+          curl -sf -X POST -H 'Content-type: application/json' \
+            --data '{"text":"🚀 [GITOPS] cap01 dev bumped to ${IMAGE_TAG} — ArgoCD will auto-sync."}' \
+            "\$SLACK_WEBHOOK" || true
+        """
+      }
+    }
+    always {
+      cleanWs()
+    }
+  }
+}
