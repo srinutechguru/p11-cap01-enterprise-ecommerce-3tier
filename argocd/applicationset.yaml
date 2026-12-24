@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: cap01-ecommerce-envs
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - env: dev
+            namespace: cap01-dev
+          - env: qa
+            namespace: cap01-qa
+          - env: perf
+            namespace: cap01-perf
+          - env: uat
+            namespace: cap01-uat
+          - env: pre-prod
+            namespace: cap01-pre-prod
+          - env: prod
+            namespace: cap01-prod
+  template:
+    metadata:
+      name: "cap01-{{env}}"
+      labels:
+        app: p11-cap01-enterprise-ecommerce-3tier
+        env: "{{env}}"
+    spec:
+      project: default
+      source:
+        repoURL: "https://github.com/srinutechguru/p11-cap01-enterprise-ecommerce-3tier.git"
+        targetRevision: HEAD
+        path: "k8s/overlays/{{env}}"
+      destination:
+        server: "https://kubernetes.default.svc"
+        namespace: "{{namespace}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ApplyOutOfSyncOnly=true
+          - ServerSideApply=true
