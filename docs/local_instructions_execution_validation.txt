@@ -1,0 +1,36 @@
+================================================================================
+p11-cap01-enterprise-ecommerce-3tier — METHOD 1: LOCAL KIND (cka) RUNBOOK
+================================================================================
+
+1. Bootstrap & Validate
+   cp .env.example .env
+   chmod +x scripts/*.sh
+   ./scripts/autofix.sh
+   ./scripts/validate.sh
+
+2. Provision 6 Namespaces via Terraform (Method 1)
+   cd terraform/method1-local-kind
+   terraform init && terraform validate && terraform apply -auto-approve
+   cd ../..
+
+   Sample Output:
+   created_namespaces = ["cap01-dev", "cap01-perf", "cap01-pre-prod", "cap01-prod", "cap01-qa", "cap01-uat"]
+
+3. Build & Load Non-Root Images into KinD (cka)
+   ./scripts/build-and-load.sh v1.0.0
+
+4. Deploy dev Overlay & Wait for Rollouts
+   kubectl apply -k k8s/overlays/dev
+   kubectl rollout status deployment/mysql -n cap01-dev --timeout=120s
+   kubectl rollout status deployment/backend -n cap01-dev --timeout=120s
+   kubectl rollout status deployment/frontend -n cap01-dev --timeout=120s
+
+5. Verify via Port-Forward
+   kubectl port-forward -n cap01-dev svc/frontend 8080:80
+   # Open http://localhost:8080  (shows live catalog from MySQL 8.0)
+   curl -sf http://localhost:8080/health && echo ""
+   curl -sf http://localhost:8080/api/products && echo ""
+
+6. Cleanup
+   kubectl delete -k k8s/overlays/dev
+   cd terraform/method1-local-kind && terraform destroy -auto-approve && cd ../..

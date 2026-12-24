@@ -1,0 +1,25 @@
+================================================================================
+p11-cap01-enterprise-ecommerce-3tier — METHOD 2: AWS EKS + RDS RUNBOOK
+================================================================================
+
+1. Set Sensitive Variable (Never Commit Passwords)
+   export TF_VAR_db_password="YourStrongRdsPassword123!"
+
+2. Provision VPC + EKS (1.31) + Private RDS MySQL 8.0
+   cd terraform/method2-aws-eks
+   terraform init
+   terraform validate
+   terraform plan
+   terraform apply -auto-approve
+
+3. Connect kubectl to EKS
+   aws eks update-kubeconfig --region ap-south-1 --name cap01-srinutechguru
+   kubectl get nodes
+
+4. Deploy Production Overlay (3 replicas + HPA + PDB + AWS ALB Ingress)
+   kubectl apply -k ../../k8s/overlays/prod
+   kubectl get ingress -n cap01-prod
+
+5. Destroy AWS Lab Resources When Done (Avoid Ongoing Charges)
+   kubectl delete -k ../../k8s/overlays/prod
+   terraform destroy -auto-approve
